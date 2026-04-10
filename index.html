@@ -1,0 +1,463 @@
+import React, { useState, useEffect, useCallback, useRef } from "react";
+import {
+  Settings,
+  Trash2,
+  RefreshCw,
+  AlignLeft,
+  Grid,
+  MousePointerClick,
+  Undo,
+  Palette,
+} from "lucide-react";
+
+const INITIAL_WIDTH = 8;
+const INITIAL_HEIGHT = 8;
+const INITIAL_BITS = `100 100 110 110 010 010 011 011
+100 100 110 110 010 010 011 011
+101 101 111 111 000 000 001 001
+101 101 111 111 000 000 001 001
+100 100 110 110 010 010 011 011
+100 100 110 110 010 010 011 011
+101 101 111 111 000 000 001 001
+101 101 111 111 000 000 001 001`;
+
+const COLORS = [
+  { name: "Black", bits: "000", hex: "#000000" },
+  { name: "Blue", bits: "001", hex: "#0000FF" },
+  { name: "Green", bits: "010", hex: "#00FF00" },
+  { name: "Cyan", bits: "011", hex: "#00FFFF" },
+  { name: "Red", bits: "100", hex: "#FF0000" },
+  { name: "Magenta", bits: "101", hex: "#FF00FF" },
+  { name: "Yellow", bits: "110", hex: "#FFFF00" },
+  { name: "White", bits: "111", hex: "#FFFFFF" },
+];
+
+export default function App() {
+  const [rawText, setRawText] = useState(INITIAL_BITS);
+  const [width, setWidth] = useState(INITIAL_WIDTH);
+  const [height, setHeight] = useState(INITIAL_HEIGHT);
+  const [drawColor, setDrawColor] = useState("100"); // Default to Red
+  const [history, setHistory] = useState([]);
+
+  // Drawing state
+  const [isDrawing, setIsDrawing] = useState(false);
+  const gridRef = useRef(null);
+
+  // Derived state
+  const cleanBits = rawText.replace(/[^01]/g, "");
+  const totalCells = width * height;
+
+  // Replace exactly 3 bits for a specific pixel, preserving user formatting
+  const setPixelExact = useCallback((pixelIndex, new3Bits) => {
+    setRawText((prevRaw) => {
+      const clean = prevRaw.replace(/[^01]/g, "");
+      const targetBitIndex = pixelIndex * 3;
+
+      // If clicking past the current length, pad with 0s
+      if (targetBitIndex >= clean.length) {
+        const padding = "0".repeat(targetBitIndex - clean.length);
+        return prevRaw + padding + new3Bits;
+      }
+
+      let bitIndex = 0;
+      let result = "";
+      let replacedCount = 0;
+
+      for (let i = 0; i < prevRaw.length; i++) {
+        const char = prevRaw[i];
+        if (char === "0" || char === "1") {
+          // If we are at the bits that belong to the clicked pixel
+          if (bitIndex >= targetBitIndex && bitIndex < targetBitIndex + 3) {
+            result += new3Bits[replacedCount];
+            replacedCount++;
+          } else {
+            result += char;
+          }
+          bitIndex++;
+        } else {
+          result += char; // Keep spaces and newlines intact
+        }
+      }
+
+      // If we hit the end of the string before replacing all 3 bits, append the rest
+      if (replacedCount < 3) {
+        result += new3Bits.substring(replacedCount);
+      }
+
+      return result;
+    });
+  }, []);
+
+  // Interaction Handlers
+  const saveHistory = () => {
+    setHistory((prev) => [...prev, rawText].slice(-50));
+  };
+
+  const handlePointerDown = (index) => {
+    saveHistory();
+    setIsDrawing(true);
+    setPixelExact(index, drawColor);
+  };
+
+  const handlePointerEnter = (index) => {
+    if (isDrawing) {
+      setPixelExact(index, drawColor);
+    }
+  };
+
+  const handleTouchMove = (e) => {
+    if (!isDrawing) return;
+    const touch = e.touches[0];
+    const el = document.elementFromPoint(touch.clientX, touch.clientY);
+    if (el && el.dataset.index) {
+      setPixelExact(parseInt(el.dataset.index, 10), drawColor);
+    }
+  };
+
+  useEffect(() => {
+    if (!document.getElementById("tailwind-cdn")) {
+      const script = document.createElement("script");
+      script.id = "tailwind-cdn";
+      script.src = "https://cdn.tailwindcss.com";
+      document.head.appendChild(script);
+    }
+
+    const handlePointerUp = () => setIsDrawing(false);
+    window.addEventListener("mouseup", handlePointerUp);
+    window.addEventListener("touchend", handlePointerUp);
+    return () => {
+      window.removeEventListener("mouseup", handlePointerUp);
+      window.removeEventListener("touchend", handlePointerUp);
+    };
+  }, []);
+
+  // Tools
+  const handleUndo = () => {
+    if (history.length > 0) {
+      const previousState = history[history.length - 1];
+      setHistory((prev) => prev.slice(0, -1));
+      setRawText(previousState);
+    }
+  };
+
+  const formatText = () => {
+    saveHistory();
+    const pixels = [];
+    // Group into 3-bit chunks
+    for (let i = 0; i < cleanBits.length; i += 3) {
+      let pixelBits = cleanBits.substring(i, i + 3);
+      if (pixelBits.length < 3) pixelBits = pixelBits.padEnd(3, "0");
+      pixels.push(pixelBits);
+    }
+
+    // Add spaces between pixels, and newlines at the end of each width
+    let formatted = "";
+    for (let i = 0; i < pixels.length; i++) {
+      formatted += pixels[i];
+      if ((i + 1) % width === 0) {
+        formatted += "\n";
+      } else if (i !== pixels.length - 1) {
+        formatted += " ";
+      }
+    }
+    setRawText(formatted.trim());
+  };
+
+  const clearGrid = () => {
+    saveHistory();
+    setRawText("");
+  };
+
+  const randomizeGrid = () => {
+    saveHistory();
+    let randomText = "";
+    const targetBits = totalCells * 3;
+    for (let i = 0; i < targetBits; i++) {
+      randomText += Math.random() > 0.5 ? "1" : "0";
+    }
+
+    const pixels = [];
+    for (let i = 0; i < randomText.length; i += 3) {
+      pixels.push(randomText.substring(i, i + 3));
+    }
+
+    let formatted = "";
+    for (let i = 0; i < pixels.length; i++) {
+      formatted += pixels[i];
+      if ((i + 1) % width === 0 && i !== pixels.length - 1) formatted += "\n";
+      else if (i !== pixels.length - 1) formatted += " ";
+    }
+    setRawText(formatted);
+  };
+
+  const invertColors = () => {
+    saveHistory();
+    let newText = "";
+    for (let i = 0; i < rawText.length; i++) {
+      if (rawText[i] === "0") newText += "1";
+      else if (rawText[i] === "1") newText += "0";
+      else newText += rawText[i];
+    }
+    setRawText(newText);
+  };
+
+  return (
+    <div className="min-h-screen bg-gray-50 text-gray-800 font-sans p-4 md:p-8">
+      <div className="max-w-6xl mx-auto space-y-6">
+        {/* Header */}
+        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+          <div>
+            <h1 className="text-2xl font-bold flex items-center gap-2 text-gray-900">
+              <Grid className="text-indigo-600" />
+              RGB Pixelation Widget (3-Bit)
+            </h1>
+            <p className="text-gray-500 mt-1">
+              Select a color below, then click and drag on the grid to draw.
+            </p>
+          </div>
+          <div className="flex items-center gap-3 bg-indigo-50 p-3 rounded-xl border border-indigo-100 text-sm">
+            <div className="flex flex-col">
+              <span className="font-bold text-indigo-900">
+                Color Mixing Formula:
+              </span>
+              <span className="text-indigo-700 text-xs mt-0.5">
+                Bit 1 = <strong className="text-red-600">Red</strong>, Bit 2 ={" "}
+                <strong className="text-green-600">Green</strong>, Bit 3 ={" "}
+                <strong className="text-blue-600">Blue</strong>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-col lg:flex-row gap-6">
+          {/* Left Panel: Controls & Input */}
+          <div className="w-full lg:w-1/3 flex flex-col gap-4">
+            <div className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 space-y-5">
+              {/* Width Slider */}
+              <div className="space-y-3">
+                <div className="flex justify-between items-center">
+                  <label className="font-semibold text-gray-700 flex items-center gap-2">
+                    <Settings size={18} className="text-gray-400" />
+                    Grid Width
+                  </label>
+                  <span className="bg-indigo-100 text-indigo-800 text-xs font-bold px-2.5 py-1 rounded-full">
+                    {width}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="1"
+                  max="32"
+                  value={width}
+                  onChange={(e) => setWidth(parseInt(e.target.value, 10))}
+                  className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-indigo-600"
+                />
+                <div className="flex justify-between text-xs text-gray-400 font-medium">
+                  <span>1</span>
+                  <span>16</span>
+                  <span>32</span>
+                </div>
+              </div>
+
+              {/* Height Slider */}
+              <div className="space-y-3 mt-4">
+                <div className="flex justify-between items-center">
+                  <label className="font-semibold text-gray-700 flex items-center gap-2">
+                    <Settings size={18} className="text-gray-400" />
+                    Grid Height
+                  </label>
+                  <span className="bg-indigo-100 text-indigo-800 text-xs font-bold px-2.5 py-1 rounded-full">
+                    {height}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="1"
+                  max="32"
+                  value={height}
+                  onChange={(e) => setHeight(parseInt(e.target.value, 10))}
+                  className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-indigo-600"
+                />
+                <div className="flex justify-between text-xs text-gray-400 font-medium">
+                  <span>1</span>
+                  <span>16</span>
+                  <span>32</span>
+                </div>
+              </div>
+
+              <hr className="border-gray-100" />
+
+              {/* Color Palette */}
+              <div className="space-y-3 mt-4">
+                <div className="flex justify-between items-center">
+                  <label className="font-semibold text-gray-700 flex items-center gap-2">
+                    <Palette size={18} className="text-gray-400" />
+                    Select Draw Color
+                  </label>
+                </div>
+                <div className="grid grid-cols-4 gap-2">
+                  {COLORS.map((c) => (
+                    <button
+                      key={c.bits}
+                      onClick={() => setDrawColor(c.bits)}
+                      className={`flex flex-col items-center justify-center p-2 rounded-xl border-2 transition-all ${
+                        drawColor === c.bits
+                          ? "border-indigo-600 bg-indigo-50 shadow-sm"
+                          : "border-gray-200 bg-white hover:bg-gray-50 hover:border-gray-300"
+                      }`}
+                    >
+                      <div
+                        className="w-6 h-6 rounded-md border border-gray-300 mb-1.5 shadow-inner"
+                        style={{ backgroundColor: c.hex }}
+                      ></div>
+                      <span className="text-[10px] font-mono font-bold text-gray-800">
+                        {c.bits}
+                      </span>
+                      <span className="text-[9px] text-gray-500 uppercase tracking-tight">
+                        {c.name}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <hr className="border-gray-100" />
+
+              {/* Toolbar */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  onClick={formatText}
+                  className="flex items-center justify-center gap-2 p-2 text-sm font-medium text-gray-700 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-lg transition-colors"
+                >
+                  <AlignLeft size={16} /> Format
+                </button>
+                <button
+                  onClick={invertColors}
+                  className="flex items-center justify-center gap-2 p-2 text-sm font-medium text-gray-700 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-lg transition-colors"
+                >
+                  <RefreshCw size={16} /> Invert
+                </button>
+                <button
+                  onClick={randomizeGrid}
+                  className="flex items-center justify-center gap-2 p-2 text-sm font-medium text-gray-700 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-lg transition-colors"
+                >
+                  <MousePointerClick size={16} /> Random
+                </button>
+                <button
+                  onClick={handleUndo}
+                  disabled={history.length === 0}
+                  className={`flex items-center justify-center gap-2 p-2 text-sm font-medium rounded-lg transition-colors ${
+                    history.length === 0
+                      ? "text-gray-400 bg-gray-50 border border-gray-100 cursor-not-allowed"
+                      : "text-gray-700 bg-gray-50 hover:bg-gray-100 border border-gray-200"
+                  }`}
+                >
+                  <Undo size={16} /> Undo
+                </button>
+                <button
+                  onClick={clearGrid}
+                  className="col-span-2 flex items-center justify-center gap-2 p-2 text-sm font-medium text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors"
+                >
+                  <Trash2 size={16} /> Clear All
+                </button>
+              </div>
+            </div>
+
+            {/* Binary Text Area */}
+            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden flex flex-col flex-grow">
+              <div className="bg-gray-50 px-4 py-3 border-b border-gray-100 flex justify-between items-center">
+                <h3 className="font-semibold text-gray-700 text-sm">
+                  Binary Data (RGB)
+                </h3>
+                <span className="text-xs text-gray-400 font-mono">
+                  {cleanBits.length} bits
+                </span>
+              </div>
+              <textarea
+                value={rawText}
+                onChange={(e) => setRawText(e.target.value)}
+                placeholder="Enter 0s and 1s here..."
+                spellCheck="false"
+                className="w-full flex-grow min-h-[300px] lg:min-h-[400px] p-4 font-mono text-sm resize-y focus:outline-none focus:ring-2 focus:ring-inset focus:ring-indigo-500 bg-transparent leading-relaxed tracking-widest text-gray-600"
+              />
+            </div>
+          </div>
+
+          {/* Right Panel: The Visual Grid */}
+          <div className="w-full lg:w-2/3 bg-white rounded-2xl shadow-sm border border-gray-100 p-6 flex flex-col items-center justify-center min-h-[500px]">
+            <div className="text-center mb-6 max-w-md">
+              <p className="text-sm text-gray-500 mb-2">
+                Every pixel reads 3 numbers (bits). Try making an entirely{" "}
+                <strong className="text-yellow-500">Yellow</strong> pixel by
+                typing <strong>110</strong>!
+              </p>
+            </div>
+
+            <div
+              className="relative select-none overflow-auto max-w-full p-4 bg-gray-100 rounded-xl border border-gray-200 shadow-inner"
+              onTouchMove={handleTouchMove}
+            >
+              <div
+                ref={gridRef}
+                className="grid bg-gray-400 border border-gray-400 touch-none shadow-sm"
+                style={{
+                  gridTemplateColumns: `repeat(${width}, minmax(0, 1fr))`,
+                  width: `${width * 32}px`, // Slightly larger cells for better visibility of colors
+                  minWidth: `${width * 16}px`,
+                  maxWidth: "100%",
+                  gap: "1px", // 1px borders between cells
+                }}
+                onMouseLeave={() => setIsDrawing(false)}
+              >
+                {Array.from({ length: totalCells }).map((_, index) => {
+                  const bitIndex = index * 3;
+                  let pixelBits = cleanBits.substring(bitIndex, bitIndex + 3);
+                  // Pad incomplete pixels with 0s so they render
+                  if (pixelBits.length > 0 && pixelBits.length < 3) {
+                    pixelBits = pixelBits.padEnd(3, "0");
+                  } else if (pixelBits.length === 0) {
+                    pixelBits = "000";
+                  }
+
+                  // Map 3 bits to RGB colors (0 or 255)
+                  const r = pixelBits[0] === "1" ? 255 : 0;
+                  const g = pixelBits[1] === "1" ? 255 : 0;
+                  const b = pixelBits[2] === "1" ? 255 : 0;
+
+                  return (
+                    <div
+                      key={index}
+                      data-index={index}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        handlePointerDown(index);
+                      }}
+                      onTouchStart={(e) => {
+                        handlePointerDown(index);
+                      }}
+                      onMouseEnter={() => handlePointerEnter(index)}
+                      className="aspect-square w-full cursor-crosshair transition-all duration-75 hover:opacity-80 active:scale-95"
+                      style={{ backgroundColor: `rgb(${r}, ${g}, ${b})` }}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="mt-8 flex items-center justify-center gap-8 text-sm text-gray-500 font-medium">
+              <span className="bg-gray-100 px-3 py-1 rounded-lg">
+                Width: {width}px
+              </span>
+              <span className="bg-gray-100 px-3 py-1 rounded-lg">
+                Height: {height}px
+              </span>
+              <span className="bg-gray-100 px-3 py-1 rounded-lg">
+                Pixels: {totalCells}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
